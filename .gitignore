@@ -1,0 +1,15 @@
+# Power BI
+*.pbix
+*.pbit
+
+# Full source data (use data/sample/ for anonymized demo only)
+# *.xlsx
+# *.xls
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Temp
+*.tmp
+*.log

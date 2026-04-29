@@ -1,0 +1,150 @@
+-- ============================================================
+-- Guardian Credit Union | Power BI DAX Measures
+-- Author: Tejas Bhanushali
+-- Table: Measures_Table (disconnected)
+--
+-- Column references match actual source schema:
+--   Account_Metrics[open_share_balance]  — monthly deposit balances
+--   Account_Metrics[as_of_dt]            — snapshot date
+--   Stg_ChargeOffs[LoanChargeOffAmount]
+--   Stg_ChargeOffs[ShareChargeOffAmount]
+--   Loans[Principal]                     — loan origination amount
+--   DimMember[MemberID]
+--   DimMember[Segment]                   — Student | SmallBiz | Retiree | Family
+--   DimBranch[BranchName]               — Prattville | Millbrook | Wetumpka | Montgomery
+-- ============================================================
+
+
+-- ─────────────────────────────────────────
+-- DEPOSITS
+-- Source: Account_Metrics (monthly snapshots)
+-- ─────────────────────────────────────────
+
+Total Deposits =
+SUM(Account_Metrics[open_share_balance])
+
+Deposits MoM % =
+VAR CurrentMonth =
+    [Total Deposits]
+VAR PrevMonth =
+    CALCULATE(
+        [Total Deposits],
+        DATEADD(Calendar[Date], -1, MONTH)
+    )
+RETURN
+    DIVIDE(CurrentMonth - PrevMonth, PrevMonth, 0)
+
+Total Deposits YTD =
+TOTALYTD([Total Deposits], Calendar[Date])
+
+Total Deposits PYTD =
+CALCULATE(
+    [Total Deposits],
+    SAMEPERIODLASTYEAR(Calendar[Date])
+)
+
+Deposits YoY % =
+VAR Current = [Total Deposits]
+VAR Prior   = [Total Deposits PYTD]
+RETURN
+    DIVIDE(Current - Prior, Prior, 0)
+
+
+-- ─────────────────────────────────────────
+-- MEMBERS & ACCOUNTS
+-- ─────────────────────────────────────────
+
+New Members =
+DISTINCTCOUNT(DimMember[MemberID])
+
+Account Count =
+DISTINCTCOUNT(ShareAccounts[AccountNumber])
+
+
+-- ─────────────────────────────────────────
+-- CHARGE-OFFS
+-- Source: Stg_ChargeOffs (split into Loan + Share components)
+-- ─────────────────────────────────────────
+
+Total Loan ChargeOff =
+SUM(Stg_ChargeOffs[LoanChargeOffAmount])
+
+Total Share ChargeOff =
+SUM(Stg_ChargeOffs[ShareChargeOffAmount])
+
+Total ChargeOff Amount =
+[Total Loan ChargeOff] + [Total Share ChargeOff]
+
+ChargeOff Rate =
+DIVIDE([Total ChargeOff Amount], [Total Deposits], 0)
+
+ChargeOff Rate % =
+FORMAT([ChargeOff Rate], "0.0%")
+
+ChargeOff Amount YTD =
+TOTALYTD([Total ChargeOff Amount], Calendar[Date])
+
+Bad ChargeOff Count =
+-- Records where ChargeOffDate is in the future (data quality flag)
+CALCULATE(
+    COUNTROWS(Stg_ChargeOffs),
+    Stg_ChargeOffs[ChargeOffDate] > TODAY()
+)
+
+Bad ChargeOff Amount =
+CALCULATE(
+    [Total ChargeOff Amount],
+    Stg_ChargeOffs[ChargeOffDate] > TODAY()
+)
+
+
+-- ─────────────────────────────────────────
+-- LOANS
+-- Source: Loans (Principal = origination amount)
+-- Products: Credit Card | Auto | Mortgage | Personal
+-- ─────────────────────────────────────────
+
+Loan Originations =
+SUM(Loans[Principal])
+
+Loan Count =
+COUNTROWS(Loans)
+
+Avg Loan Amount =
+AVERAGE(Loans[Principal])
+
+Avg APR =
+AVERAGE(Loans[APR])
+
+Active Loan Count =
+CALCULATE(
+    [Loan Count],
+    Loans[Status] = "Active"
+)
+
+
+-- ─────────────────────────────────────────
+-- KPI STATUS FLAGS
+-- Used for conditional formatting on KPI cards
+-- Returns: 1 = good | 0 = warning | -1 = critical
+-- ─────────────────────────────────────────
+
+ChargeOff Rate Status =
+VAR Rate = [ChargeOff Rate]
+RETURN
+    SWITCH(
+        TRUE(),
+        Rate <= 0.01,  1,
+        Rate <= 0.02,  0,
+        -1
+    )
+
+Deposits MoM Status =
+VAR MoM = [Deposits MoM %]
+RETURN
+    SWITCH(
+        TRUE(),
+        MoM >  0.02,  1,
+        MoM >= 0,     0,
+        -1
+    )
